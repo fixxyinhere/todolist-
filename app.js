@@ -1002,6 +1002,7 @@ el.installBtn.addEventListener('click', async () => {
 // Push server (Supabase Edge Functions). The VAPID public key is meant to be public.
 const PUSH = {
   url: 'https://eofeafpnkjnudvmzpkns.supabase.co/functions/v1', // e.g. https://abcdefghijkl.supabase.co/functions/v1 — empty means "not connected yet"
+  subscribeFn: 'smooth-processor', // the deployed orbit-subscribe function (the dashboard gave it this name)
   vapidPublic: 'BP8gpflpPSpRDqUdTqP94hmCzimzMza0AyG7Xc7hoRBtCaDWCSlxdZyLIvYiXAEad7v4snPj9mIthS6NIEk7en4',
 };
 const REMINDER_STORE = 'orbit.reminders.v1';
@@ -1092,7 +1093,7 @@ async function pushSync() {
       new Promise((_, reject) => setTimeout(() => reject(new Error('layanan push tidak menjawab')), 20000)),
     ]);
     if (!sub) return setPushState('idle');
-    const res = await fetch(`${PUSH.url}/orbit-subscribe`, {
+    const res = await fetch(`${PUSH.url}/${PUSH.subscribeFn}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
