@@ -3,7 +3,7 @@
 // CDN files (Three.js, fonts): cache first, they are versioned and never change.
 importScripts('./reminder-core.js');
 
-const VERSION = 'orbit-v3';
+const VERSION = 'orbit-v4';
 const APP_CACHE = `${VERSION}-app`;
 const CDN_CACHE = `${VERSION}-cdn`;
 
@@ -79,11 +79,13 @@ self.addEventListener('push', (event) => {
   event.waitUntil((async () => {
     let data = {};
     try { data = event.data ? event.data.json() : {}; } catch { /* plain or empty payload */ }
-    let tasks = [];
-    try { tasks = (await self.OrbitReminder.idbGet('pending')) || []; } catch { /* no local data */ }
-    const msg = self.OrbitReminder.compose(tasks, new Date());
-    await self.registration.showNotification(data.title || msg.title, {
-      body: data.body || msg.body,
+    // Prefer the text written from this device's own tasks; the server's text is only a fallback.
+    let tasks = null;
+    try { tasks = await self.OrbitReminder.idbGet('pending'); } catch { /* no local data */ }
+    const msg = Array.isArray(tasks) ? self.OrbitReminder.compose(tasks, new Date()) : { title: data.title || 'Orbit', body: data.body || 'Buka Orbit untuk melihat tugasmu.' };
+    tasks = Array.isArray(tasks) ? tasks : [];
+    await self.registration.showNotification(msg.title, {
+      body: msg.body,
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       tag: 'orbit-reminder',

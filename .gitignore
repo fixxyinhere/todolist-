@@ -3,3 +3,6 @@
 # test artifacts
 .taste-skill/
 shots/
+
+# local secrets (never commit)
+.secrets/

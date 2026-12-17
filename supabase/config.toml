@@ -1,0 +1,7 @@
+# Only used if you deploy with the Supabase CLI.
+# Both functions check access themselves, so Supabase's JWT check is turned off.
+[functions.orbit-subscribe]
+verify_jwt = false
+
+[functions.orbit-send]
+verify_jwt = false

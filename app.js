@@ -90,10 +90,15 @@ function save() {
   mirrorPending();
 }
 
+function remindersOn() {
+  try { return reminders.enabled; } catch { return false; } // not initialised yet during boot
+}
+
 // Copy unfinished tasks to IndexedDB (read by the service worker for reminder text)
 // and show their count on the app icon.
 function mirrorPending() {
   const pending = state.tasks.filter((t) => !t.done);
+  if (remindersOn()) schedulePushSync();
   window.OrbitReminder?.idbSet('pending', pending.slice(0, 50).map(({ title, due, prio }) => ({ title, due, prio }))).catch(() => {});
   try {
     if (pending.length) navigator.setAppBadge?.(pending.length)?.catch?.(() => {});
@@ -993,7 +998,12 @@ el.installBtn.addEventListener('click', async () => {
   }
 });
 
-// ---------- Reminders (settings; delivery via push is connected later) ----------
+// ---------- Reminders ----------
+// Push server (Supabase Edge Functions). The VAPID public key is meant to be public.
+const PUSH = {
+  url: '', // e.g. https://abcdefghijkl.supabase.co/functions/v1 — empty means "not connected yet"
+  vapidPublic: 'BP8gpflpPSpRDqUdTqP94hmCzimzMza0AyG7Xc7hoRBtCaDWCSlxdZyLIvYiXAEad7v4snPj9mIthS6NIEk7en4',
+};
 const REMINDER_STORE = 'orbit.reminders.v1';
 const DAYS = [ // Monday first, as in an Indonesian calendar; value = Date.getDay()
   { v: 1, s: 'Sen', l: 'Senin' }, { v: 2, s: 'Sel', l: 'Selasa' }, { v: 3, s: 'Rab', l: 'Rabu' },
@@ -1032,6 +1042,76 @@ function saveReminders() {
   reminders.updatedAt = Date.now();
   try { localStorage.setItem(REMINDER_STORE, JSON.stringify(reminders)); } catch { /* ignore */ }
   renderReminders();
+  schedulePushSync(400);
+}
+
+// ----- push subscription sync -----
+let pushState = { kind: 'idle', detail: '' };
+let pushTimer = null;
+
+function setPushState(kind, detail = '') {
+  pushState = { kind, detail };
+  if (rem.dialog.open) renderReminders();
+}
+
+function schedulePushSync(delay = 2500) {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushSync, delay);
+}
+
+const b64uToBytes = (s) => {
+  const bin = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+
+async function getPushSubscription(reg, create) {
+  let sub = await reg.pushManager.getSubscription();
+  if (sub || !create) return sub;
+  const opts = { userVisibleOnly: true, applicationServerKey: b64uToBytes(PUSH.vapidPublic) };
+  try {
+    sub = await reg.pushManager.subscribe(opts);
+  } catch (err) {
+    // a subscription made with another key blocks a new one: drop it and retry once
+    const old = await reg.pushManager.getSubscription();
+    if (!old) throw err;
+    await old.unsubscribe();
+    sub = await reg.pushManager.subscribe(opts);
+  }
+  return sub;
+}
+
+async function pushSync() {
+  if (!PUSH.url) return setPushState('no-server');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return setPushState('unsupported');
+  if (Notification.permission !== 'granted') return setPushState(reminders.enabled ? 'no-permission' : 'idle');
+  try {
+    if (reminders.enabled) setPushState('syncing');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await Promise.race([
+      getPushSubscription(reg, reminders.enabled),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('layanan push tidak menjawab')), 20000)),
+    ]);
+    if (!sub) return setPushState('idle');
+    const res = await fetch(`${PUSH.url}/orbit-subscribe`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        settings: {
+          enabled: reminders.enabled,
+          times: reminders.times,
+          days: reminders.days,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          skipWhenDone: reminders.skipWhenDone,
+        },
+        pending: state.tasks.filter((t) => !t.done).length,
+      }),
+    });
+    if (!res.ok) throw new Error(`server menjawab ${res.status}`);
+    setPushState(reminders.enabled ? 'connected' : 'idle');
+  } catch (err) {
+    setPushState('error', err?.message || String(err));
+  }
 }
 
 const fmtTime = (hhmm) => hhmm.replace(':', '.');
@@ -1097,10 +1177,21 @@ function renderReminders() {
   const p1 = document.createElement('p');
   p1.className = sup.cls;
   p1.textContent = sup.text;
-  const p2 = document.createElement('p');
-  p2.className = 'warn';
-  p2.textContent = 'Server pengingat belum tersambung. Pengingat terjadwal mulai terkirim setelah Supabase disiapkan; pengaturanmu sudah tersimpan.';
-  rem.status.append(p1, p2);
+  rem.status.append(p1);
+  const server = {
+    'no-server': ['warn', 'Server pengingat belum tersambung. Pengaturanmu sudah tersimpan dan akan dipakai begitu server siap.'],
+    unsupported: ['bad', 'Perangkat ini tidak mendukung notifikasi push.'],
+    'no-permission': ['warn', 'Izinkan notifikasi supaya pengingat bisa dikirim ke perangkat ini.'],
+    syncing: ['', 'Menyambungkan ke server pengingat…'],
+    connected: ['ok', 'Tersambung. Pengingat dikirim sesuai jadwal, juga saat Orbit tertutup.'],
+    error: ['bad', `Gagal tersambung ke server pengingat (${pushState.detail}). Coba lagi nanti.`],
+  }[pushState.kind];
+  if (server && (reminders.enabled || pushState.kind === 'no-server')) {
+    const p2 = document.createElement('p');
+    p2.className = server[0];
+    p2.textContent = server[1];
+    rem.status.append(p2);
+  }
 }
 
 rem.days.innerHTML = DAYS.map((d) => `<button type="button" class="day-btn" data-day="${d.v}" aria-label="${d.l}">${d.s}</button>`).join('');
@@ -1118,7 +1209,7 @@ rem.btn.addEventListener('click', () => {
 rem.enabled.addEventListener('change', async () => {
   reminders.enabled = rem.enabled.checked;
   saveReminders();
-  if (reminders.enabled) { await askPermission(); renderReminders(); }
+  if (reminders.enabled) { await askPermission(); renderReminders(); schedulePushSync(0); }
 });
 rem.days.addEventListener('click', (e) => {
   const b = e.target.closest('.day-btn');
@@ -1153,6 +1244,7 @@ rem.skip.addEventListener('change', () => { reminders.skipWhenDone = rem.skip.ch
 rem.test.addEventListener('click', async () => {
   const perm = await askPermission();
   renderReminders();
+  if (perm === 'granted') schedulePushSync(0);
   if (perm !== 'granted') {
     if (perm === 'unsupported' && isIOS && !standalone) showToast('Pasang Orbit ke layar utama dulu untuk mencoba notifikasi.', { duration: 6000 });
     return;
@@ -1167,6 +1259,9 @@ rem.test.addEventListener('click', async () => {
 });
 setInterval(() => { if (rem.dialog.open) renderReminders(); }, 30000);
 renderReminders();
+// refresh the server copy on every launch (keeps the pending count current)
+if (reminders.enabled) schedulePushSync(3000);
+else if (!PUSH.url) setPushState('no-server');
 
 // ---------- Boot ----------
 setFilter('all', false);
