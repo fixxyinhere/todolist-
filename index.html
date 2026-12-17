@@ -2,11 +2,17 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Orbit — Daftar Tugas 3D</title>
-  <meta name="description" content="Daftar tugas interaktif: setiap tugas jadi satu titik yang mengorbit dalam adegan 3D. Tersimpan otomatis di browser.">
-  <meta name="theme-color" content="#05080d">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='6' fill='%232dd4bf'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='6' fill='none' stroke='%23ff7a2f' stroke-width='2' transform='rotate(-20 16 16)'/%3E%3C/svg%3E">
+  <meta name="description" content="Daftar tugas interaktif dengan adegan 3D: proyek jadi planet, tugas jadi bulan, plus mode fokus Pomodoro. Tersimpan otomatis dan bisa dipasang di layar utama.">
+  <meta name="theme-color" content="#05080d" id="theme-color">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Orbit">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -26,17 +32,31 @@
 
   <canvas id="scene" aria-hidden="true"></canvas>
   <div class="vignette" aria-hidden="true"></div>
+  <div class="label-layer" id="label-layer"></div>
   <div class="orb-tip" id="orb-tip" hidden></div>
 
   <div class="shell">
     <header class="hero">
       <div class="hero-top" data-enter>
-        <div class="brand">
-          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-            <circle cx="16" cy="16" r="5.5" fill="currentColor"/>
-            <ellipse cx="16" cy="16" rx="14" ry="6" fill="none" stroke="var(--accent)" stroke-width="2" transform="rotate(-20 16 16)"/>
-          </svg>
-          <span>Orbit</span>
+        <div class="brand-row">
+          <div class="brand">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="5.5" fill="currentColor"/>
+              <ellipse cx="16" cy="16" rx="14" ry="6" fill="none" stroke="var(--accent)" stroke-width="2" transform="rotate(-20 16 16)"/>
+            </svg>
+            <span>Orbit</span>
+          </div>
+          <div class="brand-actions">
+            <button type="button" class="pill-btn" id="theme-btn" aria-describedby="theme-hint">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+              <span id="theme-name">Otomatis</span>
+            </button>
+            <span class="sr-only" id="theme-hint">Ganti tema waktu: otomatis, pagi, siang, sore, malam</span>
+            <button type="button" class="pill-btn pill-accent" id="install-btn" hidden>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+              <span>Pasang aplikasi</span>
+            </button>
+          </div>
         </div>
         <p class="eyebrow" id="today"></p>
         <h1>Semua tugasmu, <span class="h1-soft">dalam satu orbit.</span></h1>
@@ -60,7 +80,33 @@
             <div><dt>Lewat tenggat</dt><dd class="mono" id="c-late">0</dd></div>
           </dl>
         </div>
-        <p class="hint"><kbd>N</kbd> tugas baru <span aria-hidden="true">·</span> <kbd>/</kbd> cari <span aria-hidden="true">·</span> sentuh titik orbit untuk melihat tugasnya</p>
+        <p class="hint"><kbd>N</kbd> tugas baru <span aria-hidden="true">·</span> <kbd>/</kbd> cari <span aria-hidden="true">·</span> klik planet untuk terbang ke proyeknya</p>
+
+        <section class="focus-card" id="focus" hidden aria-labelledby="focus-label">
+          <div class="focus-head">
+            <span class="focus-pill" id="focus-label"><span class="focus-pulse" aria-hidden="true"></span><span id="focus-state">Mode fokus</span></span>
+            <button type="button" class="icon-btn" id="focus-close" aria-label="Keluar dari mode fokus">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <p class="focus-task" id="focus-task"></p>
+          <p class="focus-time mono" id="focus-time" role="timer" aria-live="off">25:00</p>
+          <div class="focus-len" role="group" aria-label="Lama sesi">
+            <button type="button" class="len-btn" data-min="15" aria-pressed="false">15 mnt</button>
+            <button type="button" class="len-btn" data-min="25" aria-pressed="true">25 mnt</button>
+            <button type="button" class="len-btn" data-min="50" aria-pressed="false">50 mnt</button>
+          </div>
+          <div class="focus-actions">
+            <button type="button" class="btn btn-primary" id="focus-toggle">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true" id="focus-toggle-icon"><path d="M9 5v14M15 5v14"/></svg>
+              <span id="focus-toggle-text">Jeda</span>
+            </button>
+            <button type="button" class="btn btn-soft" id="focus-done">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+              <span>Tandai selesai</span>
+            </button>
+          </div>
+        </section>
       </div>
     </header>
 
@@ -85,15 +131,23 @@
             <label class="chip" data-prio="med"><input type="radio" name="prio" value="med" checked><span class="dot"></span>Sedang</label>
             <label class="chip" data-prio="high"><input type="radio" name="prio" value="high"><span class="dot"></span>Tinggi</label>
           </fieldset>
-          <label class="date-field">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
-            <span class="sr-only">Tenggat (opsional)</span>
-            <input type="date" id="composer-due">
-          </label>
+          <div class="meta-right">
+            <label class="select-pill">
+              <span class="sp-dot" id="project-dot" aria-hidden="true"></span>
+              <span class="sr-only">Proyek</span>
+              <select id="composer-project"></select>
+            </label>
+            <label class="date-field">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
+              <span class="sr-only">Tenggat (opsional)</span>
+              <input type="date" id="composer-due">
+            </label>
+          </div>
         </div>
       </form>
 
       <div class="toolbar">
+        <div class="projects" role="group" aria-label="Pilih proyek" id="projects"></div>
         <div class="filters" role="group" aria-label="Saring tugas">
           <button type="button" class="filter" data-filter="all" aria-pressed="true">Semua <span class="mono" id="f-all">0</span></button>
           <button type="button" class="filter" data-filter="active" aria-pressed="false">Aktif <span class="mono" id="f-active">0</span></button>
@@ -144,7 +198,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden>
     <span id="toast-text"></span>
-    <button type="button" class="toast-btn" id="toast-undo">Urungkan</button>
+    <button type="button" class="toast-btn" id="toast-action">Urungkan</button>
   </div>
 </body>
 </html>

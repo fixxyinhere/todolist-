@@ -2,15 +2,40 @@
 // works at once and still works if Three.js cannot load.
 
 const STORE = 'orbit.tasks.v1';
+const FOCUS_STORE = 'orbit.focus.v1';
+const THEME_STORE = 'orbit.theme.v1';
+
+const PROJECTS = [
+  { id: 'kerja', name: 'Kerja', color: '#4f9dff' },
+  { id: 'kuliah', name: 'Kuliah', color: '#ff8fa3' },
+  { id: 'pribadi', name: 'Pribadi', color: '#3ddc97' },
+];
+const PROJECT = Object.fromEntries(PROJECTS.map((p) => [p.id, p]));
+const DEFAULT_PROJECT = 'pribadi';
+
 const PRIO_LABEL = { low: 'Rendah', med: 'Sedang', high: 'Tinggi' };
 const PRIO_RANK = { high: 0, med: 1, low: 2 };
+
+// Time-of-day themes; the scene and page blend between them by the clock.
+const THEMES = [
+  { id: 'pagi', name: 'Pagi', hour: 7, bg: '#110c0a', glow: '#ff9a5a', sun: '#ffa168', key: '#ffc78f', rim: '#ff6f61', ambient: '#d9b9a0', stars: '#ffd9c0' },
+  { id: 'siang', name: 'Siang', hour: 12.5, bg: '#04101a', glow: '#2dd4bf', sun: '#2dd4bf', key: '#7fe9dc', rim: '#ff7a2f', ambient: '#9cc4cc', stars: '#b5d0d6' },
+  { id: 'sore', name: 'Sore', hour: 17.5, bg: '#120a0d', glow: '#ff7a5c', sun: '#ff7a2f', key: '#ffb35c', rim: '#e8577f', ambient: '#c9a0a0', stars: '#ffc9b5' },
+  { id: 'malam', name: 'Malam', hour: 21.5, bg: '#03060f', glow: '#5b8cff', sun: '#5b8cff', key: '#7ea6ff', rim: '#2dd4bf', ambient: '#7f95c0', stars: '#d4e2ff' },
+];
+const THEME_ORDER = ['auto', ...THEMES.map((t) => t.id)];
 
 const ICON = {
   grip: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/></svg>',
   check: '<svg viewBox="0 0 26 26" aria-hidden="true"><circle class="c-ring" cx="13" cy="13" r="11"/><path class="c-mark" d="m8.2 13.4 3.2 3.2 6.4-7"/></svg>',
+  timer: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M19 6l1.5-1.5"/></svg>',
   pencil: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>',
   trash: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></svg>',
   cal: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>',
+  orbit: '<svg class="i pj-all" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-20 12 12)"/></svg>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  play: '<path d="M8 5.5v13l10-6.5z"/>',
+  redo: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5"/>',
 };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -18,25 +43,21 @@ const reduceMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 const motionOK = () => !reduceMq.matches;
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
-const todayISO = () => {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
-const addDays = (n) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
+const isoDate = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const todayISO = () => isoDate(new Date());
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoDate(d); };
 
 function seed() {
   const now = Date.now();
   return [
-    { title: 'Rapikan slide presentasi untuk rapat Senin', prio: 'high', due: addDays(1) },
-    { title: 'Balas email dari tim desain', prio: 'med', due: todayISO() },
-    { title: 'Bayar tagihan internet', prio: 'high', due: addDays(-1) },
-    { title: 'Olahraga 30 menit', prio: 'low', due: '' },
-    { title: 'Baca dua bab buku', prio: 'low', due: addDays(3), done: true },
-    { title: 'Beli kopi dan susu', prio: 'med', due: '', done: true },
+    { title: 'Rapikan slide presentasi untuk rapat Senin', prio: 'high', due: addDays(1), project: 'kerja' },
+    { title: 'Balas email dari tim desain', prio: 'med', due: todayISO(), project: 'kerja' },
+    { title: 'Kerjakan laporan praktikum bab 3', prio: 'high', due: addDays(2), project: 'kuliah' },
+    { title: 'Baca jurnal untuk tugas kelompok', prio: 'low', due: '', project: 'kuliah' },
+    { title: 'Bayar tagihan internet', prio: 'high', due: addDays(-1), project: 'pribadi' },
+    { title: 'Olahraga 30 menit', prio: 'low', due: '', project: 'pribadi' },
+    { title: 'Kirim catatan kuliah minggu lalu', prio: 'med', due: '', project: 'kuliah', done: true },
+    { title: 'Beli kopi dan susu', prio: 'med', due: '', project: 'pribadi', done: true },
   ].map((t, i) => ({ id: uid(), done: false, createdAt: now - i * 1000, ...t }));
 }
 
@@ -45,7 +66,11 @@ function load() {
     const raw = localStorage.getItem(STORE);
     if (raw) {
       const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) return arr.filter((t) => t && t.id && typeof t.title === 'string');
+      if (Array.isArray(arr)) {
+        return arr
+          .filter((t) => t && t.id && typeof t.title === 'string')
+          .map((t) => ({ ...t, project: PROJECT[t.project] ? t.project : DEFAULT_PROJECT }));
+      }
     }
   } catch { /* corrupted storage: start fresh */ }
   return seed();
@@ -54,6 +79,7 @@ function load() {
 const state = {
   tasks: load(),
   filter: 'all',
+  project: 'all',
   query: '',
   sort: 'manual',
 };
@@ -67,8 +93,7 @@ const fmtShort = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'shor
 const fmtLong = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 function dueLabel(iso) {
   if (!iso) return '';
-  const today = todayISO();
-  if (iso === today) return 'Hari ini';
+  if (iso === todayISO()) return 'Hari ini';
   if (iso === addDays(1)) return 'Besok';
   if (iso === addDays(-1)) return 'Kemarin';
   const [y, m, d] = iso.split('-').map(Number);
@@ -85,16 +110,19 @@ const el = {
   form: $('#composer'),
   input: $('#composer-input'),
   due: $('#composer-due'),
+  project: $('#composer-project'),
+  projectDot: $('#project-dot'),
   error: $('#composer-error'),
   search: $('#search'),
   sort: $('#sort'),
   filters: [...document.querySelectorAll('.filter')],
   filterBox: $('.filters'),
+  projects: $('#projects'),
   clearDone: $('#clear-done'),
   footLeft: $('#foot-left'),
   toast: $('#toast'),
   toastText: $('#toast-text'),
-  toastUndo: $('#toast-undo'),
+  toastAction: $('#toast-action'),
   tip: $('#orb-tip'),
   lede: $('#lede'),
   pct: $('#pct'),
@@ -106,35 +134,77 @@ const el = {
   fAll: $('#f-all'),
   fActive: $('#f-active'),
   fDone: $('#f-done'),
+  themeBtn: $('#theme-btn'),
+  themeName: $('#theme-name'),
+  themeColor: $('#theme-color'),
+  installBtn: $('#install-btn'),
+  focus: $('#focus'),
+  focusState: $('#focus-state'),
+  focusTask: $('#focus-task'),
+  focusTime: $('#focus-time'),
+  focusToggle: $('#focus-toggle'),
+  focusToggleIcon: $('#focus-toggle-icon'),
+  focusToggleText: $('#focus-toggle-text'),
+  focusDone: $('#focus-done'),
+  focusClose: $('#focus-close'),
+  lenBtns: [...document.querySelectorAll('.len-btn')],
 };
 
 $('#today').textContent = fmtLong.format(new Date());
+const BASE_TITLE = document.title;
+
+// composer project select
+for (const p of PROJECTS) el.project.add(new Option(p.name, p.id));
+el.project.value = DEFAULT_PROJECT;
+const syncProjectDot = () => el.project.parentElement.style.setProperty('--pc', PROJECT[el.project.value].color);
+el.project.addEventListener('change', syncProjectDot);
+syncProjectDot();
+
+// project switcher
+el.projects.innerHTML =
+  `<button type="button" class="proj" data-project="all" aria-pressed="true">${ICON.orbit}Semua <span class="mono" data-count></span></button>` +
+  PROJECTS.map((p) => `<button type="button" class="proj" data-project="${p.id}" aria-pressed="false" style="--c:${p.color}"><span class="pj-dot"></span>${p.name} <span class="mono" data-count></span></button>`).join('');
 
 // ---------- 3D scene ----------
 const slot = $('.orbit-slot');
 let scene = null;
 const sceneOptions = {
+  projects: PROJECTS,
+  labelLayer: $('#label-layer'),
   getAnchor() {
     const r = slot.getBoundingClientRect();
     const wide = window.innerWidth >= 1024;
     const size = wide ? Math.min(r.width, r.height + 160) : Math.min(r.width, r.height + 60);
     return { x: r.left + r.width / 2, y: r.top + window.scrollY + r.height / 2, size };
   },
-  onHover(id, x, y) {
-    const t = id && state.tasks.find((k) => k.id === id);
-    if (!t) { el.tip.hidden = true; return; }
-    el.tip.innerHTML = '';
-    el.tip.append(t.title);
-    const meta = document.createElement('span');
-    meta.className = 'tip-meta';
-    meta.textContent = t.done ? 'Selesai · klik untuk membuka' : `Prioritas ${PRIO_LABEL[t.prio].toLowerCase()} · klik untuk membuka`;
-    el.tip.append(meta);
+  onHover(hit, x, y) {
+    if (!hit) { el.tip.hidden = true; return; }
+    let title;
+    let meta;
+    if (hit.type === 'project') {
+      const p = PROJECT[hit.id];
+      const all = state.tasks.filter((t) => t.project === hit.id);
+      title = `Proyek ${p.name}`;
+      meta = state.project === hit.id
+        ? `${all.filter((t) => !t.done).length} aktif dari ${all.length} · klik untuk kembali`
+        : `${all.filter((t) => !t.done).length} aktif dari ${all.length} · klik untuk terbang ke sana`;
+    } else {
+      const t = state.tasks.find((k) => k.id === hit.id);
+      if (!t) { el.tip.hidden = true; return; }
+      title = t.title;
+      meta = t.done ? 'Selesai · klik untuk membuka' : `Prioritas ${PRIO_LABEL[t.prio].toLowerCase()} · klik untuk membuka`;
+    }
+    el.tip.textContent = title;
+    const m = document.createElement('span');
+    m.className = 'tip-meta';
+    m.textContent = meta;
+    el.tip.append(m);
     el.tip.hidden = false;
-    const maxX = window.innerWidth - el.tip.offsetWidth - 24;
-    el.tip.style.left = `${Math.min(x, maxX)}px`;
+    el.tip.style.left = `${Math.min(x, window.innerWidth - el.tip.offsetWidth - 24)}px`;
     el.tip.style.top = `${y}px`;
   },
-  onSelect(id) { focusTask(id); },
+  onSelectTask(id) { revealTask(id); },
+  onSelectProject(id) { setProject(state.project === id ? 'all' : id); },
 };
 
 // ---------- Rendering ----------
@@ -144,6 +214,7 @@ let firstRender = true;
 function visibleTasks() {
   const q = state.query.trim().toLowerCase();
   let arr = state.tasks.filter((t) => {
+    if (state.project !== 'all' && t.project !== state.project) return false;
     if (state.filter === 'active' && t.done) return false;
     if (state.filter === 'done' && !t.done) return false;
     if (q && !t.title.toLowerCase().includes(q)) return false;
@@ -169,6 +240,7 @@ function createItem(t) {
       <div class="task-meta"></div>
     </div>
     <div class="task-actions">
+      <button type="button" class="icon-btn focus-btn">${ICON.timer}</button>
       <button type="button" class="icon-btn edit">${ICON.pencil}</button>
       <button type="button" class="icon-btn danger delete">${ICON.trash}</button>
     </div>`;
@@ -180,18 +252,22 @@ function createItem(t) {
 function updateItem(li, t) {
   li.dataset.prio = t.prio;
   li.classList.toggle('is-done', t.done);
+  li.classList.toggle('is-focus', focus?.id === t.id);
   const title = li.querySelector('.task-title');
   if (title && title.textContent !== t.title) title.textContent = t.title;
   const check = li.querySelector('.check');
   check.setAttribute('aria-checked', String(t.done));
   check.setAttribute('aria-label', `Selesai: ${t.title}`);
   li.querySelector('.handle').setAttribute('aria-label', `Pindahkan ${t.title}. Gunakan panah atas atau bawah.`);
+  li.querySelector('.focus-btn').setAttribute('aria-label', `Mulai fokus: ${t.title}`);
   li.querySelector('.edit').setAttribute('aria-label', `Ubah ${t.title}`);
   li.querySelector('.delete').setAttribute('aria-label', `Hapus ${t.title}`);
 
-  const meta = li.querySelector('.task-meta');
   const late = isLate(t);
-  meta.innerHTML = `<span class="m"><span class="m-dot"></span>${PRIO_LABEL[t.prio]}</span>` +
+  const p = PROJECT[t.project];
+  li.querySelector('.task-meta').innerHTML =
+    `<span class="m"><span class="m-dot"></span>${PRIO_LABEL[t.prio]}</span>` +
+    (state.project === 'all' ? `<span class="m proj-tag" style="--pc:${p.color}">${p.name}</span>` : '') +
     (t.due ? `<span class="m ${late ? 'late' : ''}">${ICON.cal}${late ? 'Lewat · ' : ''}${dueLabel(t.due)}</span>` : '');
 }
 
@@ -201,11 +277,9 @@ function render({ animate = true } = {}) {
   const visIds = new Set(vis.map((t) => t.id));
   const doAnim = animate && motionOK();
 
-  // FLIP: first positions
   const first = new Map();
   if (doAnim) for (const [id, li] of nodes) first.set(id, li.getBoundingClientRect().top);
 
-  // leaving items: take them out of flow and fade them
   const listRect = list.getBoundingClientRect();
   for (const [id, li] of nodes) {
     if (visIds.has(id)) continue;
@@ -221,7 +295,6 @@ function render({ animate = true } = {}) {
     ).onfinish = () => li.remove();
   }
 
-  // place items in order
   const entering = [];
   vis.forEach((t, i) => {
     let li = nodes.get(t.id);
@@ -235,7 +308,6 @@ function render({ animate = true } = {}) {
     if (at !== li) list.insertBefore(li, at || null);
   });
 
-  // FLIP: invert + play
   if (doAnim) {
     for (const [id, top] of first) {
       const li = nodes.get(id);
@@ -249,7 +321,7 @@ function render({ animate = true } = {}) {
     entering.forEach((li, k) => {
       li.animate(
         [{ opacity: 0, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'none' }],
-        { duration: 420, delay: firstRender ? 200 + k * 45 : 0, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' },
+        { duration: 420, delay: firstRender ? 200 + k * 45 : Math.min(k, 8) * 30, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' },
       );
     });
   }
@@ -257,19 +329,22 @@ function render({ animate = true } = {}) {
 
   list.classList.toggle('no-drag', state.sort !== 'manual' || !!state.query.trim());
 
-  // empty state
   const isEmpty = vis.length === 0;
   el.empty.hidden = !isEmpty;
   if (isEmpty) {
+    const pName = state.project !== 'all' ? PROJECT[state.project].name : '';
     if (state.query.trim()) {
       el.emptyTitle.textContent = 'Tidak ada yang cocok';
       el.emptyText.textContent = `Tidak ada tugas berisi “${state.query.trim()}”.`;
     } else if (state.filter === 'done') {
       el.emptyTitle.textContent = 'Belum ada yang selesai';
-      el.emptyText.textContent = 'Centang satu tugas dan lihat titiknya pindah ke lintasan dalam.';
-    } else if (state.filter === 'active' && state.tasks.length) {
+      el.emptyText.textContent = 'Centang satu tugas dan lihat bulannya pindah ke lintasan dalam.';
+    } else if (state.filter === 'active' && vis.length === 0 && state.tasks.length) {
       el.emptyTitle.textContent = 'Semua beres';
-      el.emptyText.textContent = 'Tidak ada tugas aktif. Nikmati waktumu.';
+      el.emptyText.textContent = pName ? `Tidak ada tugas aktif di ${pName}.` : 'Tidak ada tugas aktif. Nikmati waktumu.';
+    } else if (pName) {
+      el.emptyTitle.textContent = `Planet ${pName} masih sepi`;
+      el.emptyText.textContent = 'Tugas yang kamu tambahkan di sini jadi bulan yang mengorbit planet ini.';
     } else {
       el.emptyTitle.textContent = 'Belum ada tugas';
       el.emptyText.textContent = 'Tulis satu hal yang mau kamu selesaikan hari ini.';
@@ -280,15 +355,13 @@ function render({ animate = true } = {}) {
   scene?.setTasks(state.tasks);
 }
 
-// number tween for counters
 function tweenNumber(node, to, suffix = '') {
   const from = Number(node.dataset.v || 0);
   node.dataset.v = to;
   if (!motionOK() || from === to) { node.textContent = to + suffix; return; }
   const start = performance.now();
-  const dur = 600;
   const step = (now) => {
-    const p = Math.min((now - start) / dur, 1);
+    const p = Math.min((now - start) / 600, 1);
     const e = 1 - Math.pow(1 - p, 3);
     node.textContent = Math.round(from + (to - from) * e) + suffix;
     if (p < 1) requestAnimationFrame(step);
@@ -297,10 +370,11 @@ function tweenNumber(node, to, suffix = '') {
 }
 
 function renderStats() {
-  const total = state.tasks.length;
-  const done = state.tasks.filter((t) => t.done).length;
+  const scope = state.project === 'all' ? state.tasks : state.tasks.filter((t) => t.project === state.project);
+  const total = scope.length;
+  const done = scope.filter((t) => t.done).length;
   const active = total - done;
-  const late = state.tasks.filter(isLate).length;
+  const late = scope.filter(isLate).length;
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   tweenNumber(el.pct, pct, '%');
@@ -315,21 +389,29 @@ function renderStats() {
   el.fActive.textContent = active;
   el.fDone.textContent = done;
 
+  for (const b of el.projects.querySelectorAll('.proj')) {
+    const pid = b.dataset.project;
+    const n = state.tasks.filter((t) => !t.done && (pid === 'all' || t.project === pid)).length;
+    b.querySelector('[data-count]').textContent = n;
+  }
+
   el.footLeft.textContent = active === 0 ? (total ? 'Tidak ada tugas tersisa' : 'Daftar kosong') : `${active} tugas tersisa`;
   el.clearDone.disabled = done === 0;
 
-  if (!total) el.lede.textContent = 'Tambahkan tugas pertamamu di panel sebelah.';
-  else if (!active) el.lede.innerHTML = `<strong>${total} dari ${total}</strong> tugas selesai. Semua titik sudah di lintasan dalam.`;
-  else el.lede.innerHTML = `<strong>${done} dari ${total}</strong> tugas selesai. Tinggal ${active} lagi${late ? `, ${late} sudah lewat tenggat` : ''}.`;
+  const where = state.project === 'all' ? '' : ` di ${PROJECT[state.project].name}`;
+  if (!total) el.lede.textContent = where ? `Belum ada tugas${where}.` : 'Tambahkan tugas pertamamu di panel sebelah.';
+  else if (!active) el.lede.innerHTML = `<strong>${total} dari ${total}</strong> tugas${where} selesai. Semua bulan sudah di lintasan dalam.`;
+  else el.lede.innerHTML = `<strong>${done} dari ${total}</strong> tugas${where} selesai. Tinggal ${active} lagi${late ? `, ${late} sudah lewat tenggat` : ''}.`;
 }
 
 // ---------- Actions ----------
-function findTask(id) { return state.tasks.find((t) => t.id === id); }
+const findTask = (id) => state.tasks.find((t) => t.id === id);
+const truncate = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-function addTask(title, prio, due) {
-  const t = { id: uid(), title, prio, due, done: false, createdAt: Date.now() };
-  state.tasks.unshift(t);
+function addTask(title, prio, due, project) {
+  state.tasks.unshift({ id: uid(), title, prio, due, project, done: false, createdAt: Date.now() });
   if (state.filter === 'done') setFilter('all', false);
+  if (state.project !== 'all' && state.project !== project) setProject(project, false);
   save();
   render();
   el.list.scrollTo({ top: 0, behavior: motionOK() ? 'smooth' : 'auto' });
@@ -358,7 +440,6 @@ function toggleTask(id) {
       showToast('Semua tugas selesai. Orbitmu bersih.');
     }
   }
-  // let the check animation play before a filtered list drops the item
   const leaves = (state.filter === 'active' && t.done) || (state.filter === 'done' && !t.done);
   if (leaves || state.sort !== 'manual') setTimeout(() => render(), motionOK() ? 520 : 0);
 }
@@ -367,25 +448,34 @@ function deleteTask(id) {
   const i = state.tasks.findIndex((t) => t.id === id);
   if (i < 0) return;
   const [t] = state.tasks.splice(i, 1);
+  if (focus?.id === id) stopFocus();
   save();
   render();
-  showToast(`“${truncate(t.title, 28)}” dihapus`, () => {
-    state.tasks.splice(Math.min(i, state.tasks.length), 0, t);
-    save();
-    render();
+  showToast(`“${truncate(t.title, 28)}” dihapus`, {
+    label: 'Urungkan',
+    action: () => {
+      state.tasks.splice(Math.min(i, state.tasks.length), 0, t);
+      save();
+      render();
+    },
   });
 }
 
 function clearDone() {
-  const removed = state.tasks.map((t, i) => [t, i]).filter(([t]) => t.done);
+  const removed = state.tasks.map((t, i) => [t, i]).filter(([t]) => t.done && (state.project === 'all' || t.project === state.project));
   if (!removed.length) return;
-  state.tasks = state.tasks.filter((t) => !t.done);
+  const ids = new Set(removed.map(([t]) => t.id));
+  state.tasks = state.tasks.filter((t) => !ids.has(t.id));
+  if (focus && ids.has(focus.id)) stopFocus();
   save();
   render();
-  showToast(`${removed.length} tugas selesai dihapus`, () => {
-    for (const [t, i] of removed) state.tasks.splice(Math.min(i, state.tasks.length), 0, t);
-    save();
-    render();
+  showToast(`${removed.length} tugas selesai dihapus`, {
+    label: 'Urungkan',
+    action: () => {
+      for (const [t, i] of removed) state.tasks.splice(Math.min(i, state.tasks.length), 0, t);
+      save();
+      render();
+    },
   });
 }
 
@@ -406,8 +496,7 @@ function moveTask(id, dir) {
 
 function startEdit(li) {
   if (li.querySelector('.edit-input')) return;
-  const id = li.dataset.id;
-  const t = findTask(id);
+  const t = findTask(li.dataset.id);
   const title = li.querySelector('.task-title');
   const input = document.createElement('input');
   input.className = 'edit-input';
@@ -428,25 +517,24 @@ function startEdit(li) {
     span.textContent = t.title;
     input.replaceWith(span);
     updateItem(li, t);
-    scene?.setTasks(state.tasks);
+    if (focus?.id === t.id) el.focusTask.textContent = t.title;
     li.querySelector('.edit').focus();
   };
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
   input.addEventListener('blur', () => finish(true));
 }
 
-function focusTask(id) {
+function revealTask(id) {
   const t = findTask(id);
   if (!t) return;
-  if ((state.filter === 'active' && t.done) || (state.filter === 'done' && !t.done) || state.query) {
-    state.query = '';
-    el.search.value = '';
-    setFilter('all', false);
-    render();
-  }
+  let changed = false;
+  if ((state.filter === 'active' && t.done) || (state.filter === 'done' && !t.done)) { setFilter('all', false); changed = true; }
+  if (state.query) { state.query = ''; el.search.value = ''; changed = true; }
+  if (state.project !== 'all' && state.project !== t.project) { setProject(t.project, false); changed = true; }
+  if (changed) render();
   const li = nodes.get(id);
   if (!li) return;
   li.scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'center' });
@@ -464,24 +552,230 @@ function setFilter(f, doRender = true) {
   if (doRender) render();
 }
 
-const truncate = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+function setProject(pid, doRender = true) {
+  state.project = pid;
+  for (const b of el.projects.querySelectorAll('.proj')) b.setAttribute('aria-pressed', String(b.dataset.project === pid));
+  if (pid !== 'all') { el.project.value = pid; syncProjectDot(); }
+  scene?.viewProject(pid === 'all' ? null : pid);
+  el.tip.hidden = true;
+  if (doRender) render();
+}
 
 // ---------- Toast ----------
 let toastTimer;
-let undoFn = null;
-function showToast(text, undo) {
+let toastFn = null;
+function showToast(text, { label, action, duration } = {}) {
   clearTimeout(toastTimer);
   el.toastText.textContent = text;
-  undoFn = undo || null;
-  el.toastUndo.hidden = !undo;
+  toastFn = action || null;
+  el.toastAction.hidden = !action;
+  if (label) el.toastAction.textContent = label;
   el.toast.hidden = false;
   el.toast.style.animation = 'none'; void el.toast.offsetWidth; el.toast.style.animation = '';
-  toastTimer = setTimeout(hideToast, undo ? 6000 : 3500);
+  toastTimer = setTimeout(hideToast, duration || (action ? 6000 : 3500));
 }
-function hideToast() { el.toast.hidden = true; undoFn = null; }
-el.toastUndo.addEventListener('click', () => { const f = undoFn; hideToast(); f?.(); });
+function hideToast() { el.toast.hidden = true; toastFn = null; }
+el.toastAction.addEventListener('click', () => { const f = toastFn; hideToast(); f?.(); });
 el.toast.addEventListener('pointerenter', () => clearTimeout(toastTimer));
 el.toast.addEventListener('pointerleave', () => { toastTimer = setTimeout(hideToast, 2500); });
+
+// ---------- Focus mode (Pomodoro) ----------
+let focus = null; // { id, duration, remaining, endAt, paused, finished }
+let focusTimer = null;
+let audioCtx = null;
+
+const fmtClock = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+function saveFocus() {
+  try {
+    if (focus) localStorage.setItem(FOCUS_STORE, JSON.stringify(focus));
+    else localStorage.removeItem(FOCUS_STORE);
+  } catch { /* ignore */ }
+}
+
+function remainingMs() {
+  if (!focus) return 0;
+  if (focus.finished) return 0;
+  return focus.paused ? focus.remaining : focus.endAt - Date.now();
+}
+
+function startFocus(id, minutes) {
+  const t = findTask(id);
+  if (!t) return;
+  const duration = (minutes || (focus?.duration ? focus.duration / 60000 : 25)) * 60000;
+  focus = { id, duration, remaining: duration, endAt: Date.now() + duration, paused: false, finished: false };
+  saveFocus();
+  // unlock audio and ask for notifications while we have a user gesture
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch { /* no audio */ }
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+  enterFocusUI();
+}
+
+function enterFocusUI() {
+  const t = findTask(focus.id);
+  document.body.classList.add('is-focus');
+  el.focus.hidden = false;
+  el.focusTask.textContent = t.title;
+  el.lenBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.min) * 60000 === focus.duration)));
+  scene?.setFocus(focus.id);
+  for (const [id, li] of nodes) li.classList.toggle('is-focus', id === focus.id);
+  clearInterval(focusTimer);
+  focusTimer = setInterval(focusTick, 250);
+  focusTick();
+}
+
+function stopFocus() {
+  focus = null;
+  saveFocus();
+  clearInterval(focusTimer);
+  document.body.classList.remove('is-focus');
+  el.focus.hidden = true;
+  el.focus.classList.remove('is-paused', 'is-finished');
+  document.title = BASE_TITLE;
+  scene?.setFocus(null);
+  for (const li of nodes.values()) li.classList.remove('is-focus');
+}
+
+function setToggle(kind) {
+  const map = { pause: ['Jeda', ICON.pause], play: ['Lanjut', ICON.play], redo: ['Ulangi sesi', ICON.redo] };
+  el.focusToggleText.textContent = map[kind][0];
+  el.focusToggleIcon.innerHTML = map[kind][1];
+}
+
+function focusTick() {
+  if (!focus) return;
+  const left = remainingMs();
+  if (!focus.finished && !focus.paused && left <= 0) { completeFocus(); return; }
+  const prog = focus.finished ? 1 : 1 - left / focus.duration;
+  el.focusTime.textContent = fmtClock(left);
+  el.focus.classList.toggle('is-paused', focus.paused || focus.finished);
+  el.focusState.textContent = focus.finished ? 'Sesi selesai' : focus.paused ? 'Dijeda' : 'Mode fokus';
+  setToggle(focus.finished ? 'redo' : focus.paused ? 'play' : 'pause');
+  document.title = focus.finished ? `Selesai · ${BASE_TITLE}` : `${fmtClock(left)} · Fokus — Orbit`;
+  scene?.setFocusProgress(prog);
+}
+
+function chime() {
+  if (!audioCtx) return;
+  try {
+    const now = audioCtx.currentTime;
+    [[660, 0], [880, 0.18], [1320, 0.36]].forEach(([f, at]) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, now + at);
+      g.gain.linearRampToValueAtTime(0.18, now + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + at + 0.9);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(now + at);
+      o.stop(now + at + 1);
+    });
+  } catch { /* ignore */ }
+}
+
+async function notify(title, body) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) reg.showNotification(title, { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'orbit-focus' });
+    else new Notification(title, { body, icon: 'icons/icon-192.png' });
+  } catch { /* ignore */ }
+}
+
+function completeFocus({ quiet = false } = {}) {
+  const t = findTask(focus.id);
+  focus.finished = true;
+  focus.paused = false;
+  saveFocus();
+  focusTick();
+  if (quiet || !t) return;
+  scene?.focusComplete(focus.id);
+  chime();
+  if (document.hidden) notify('Sesi fokus selesai', t.title);
+  if (!t.done) {
+    showToast(`Sesi fokus selesai: “${truncate(t.title, 24)}”`, { label: 'Tandai selesai', action: () => markFocusDone(), duration: 9000 });
+  } else {
+    showToast('Sesi fokus selesai.');
+  }
+}
+
+function markFocusDone() {
+  if (!focus) return;
+  const id = focus.id;
+  const t = findTask(id);
+  if (t && !t.done) toggleTask(id);
+  setTimeout(stopFocus, motionOK() ? 1100 : 0);
+}
+
+el.focusToggle.addEventListener('click', () => {
+  if (!focus) return;
+  if (focus.finished) { startFocus(focus.id, focus.duration / 60000); return; }
+  if (focus.paused) {
+    focus.endAt = Date.now() + focus.remaining;
+    focus.paused = false;
+  } else {
+    focus.remaining = focus.endAt - Date.now();
+    focus.paused = true;
+  }
+  saveFocus();
+  focusTick();
+});
+el.focusDone.addEventListener('click', markFocusDone);
+el.focusClose.addEventListener('click', stopFocus);
+el.lenBtns.forEach((b) => b.addEventListener('click', () => {
+  if (focus) startFocus(focus.id, Number(b.dataset.min));
+}));
+
+// ---------- Time-of-day theme ----------
+const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const rgbToHex = (c) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+const mixHex = (a, b, t) => { const A = hexToRgb(a); const B = hexToRgb(b); return rgbToHex(A.map((v, i) => v + (B[i] - v) * t)); };
+const smooth = (t) => t * t * (3 - 2 * t);
+
+function themeAt(hour) {
+  for (let i = 0; i < THEMES.length; i++) {
+    const a = THEMES[i];
+    const b = THEMES[(i + 1) % THEMES.length];
+    const start = a.hour;
+    let end = b.hour;
+    let h = hour;
+    if (end <= start) { end += 24; if (h < start) h += 24; }
+    if (h >= start && h < end) {
+      // hold each look for the first half of the span, then blend into the next
+      const t = smooth(Math.min(Math.max(((h - start) / (end - start) - 0.5) / 0.5, 0), 1));
+      const out = { name: t < 0.5 ? a.name : b.name };
+      for (const k of ['bg', 'glow', 'sun', 'key', 'rim', 'ambient', 'stars']) out[k] = mixHex(a[k], b[k], t);
+      return out;
+    }
+  }
+  return THEMES[1];
+}
+
+let themeMode = (() => { try { return localStorage.getItem(THEME_STORE) || 'auto'; } catch { return 'auto'; } })();
+if (!THEME_ORDER.includes(themeMode)) themeMode = 'auto';
+
+function applyTheme() {
+  const now = new Date();
+  const t = themeMode === 'auto' ? themeAt(now.getHours() + now.getMinutes() / 60) : THEMES.find((k) => k.id === themeMode);
+  const root = document.documentElement.style;
+  root.setProperty('--bg', t.bg);
+  root.setProperty('--glow', t.glow);
+  el.themeColor.setAttribute('content', t.bg);
+  el.themeName.textContent = themeMode === 'auto' ? `Otomatis · ${t.name}` : t.name;
+  el.themeBtn.setAttribute('aria-label', `Tema waktu: ${el.themeName.textContent}. Klik untuk mengganti.`);
+  scene?.setTheme(t);
+}
+el.themeBtn.addEventListener('click', () => {
+  themeMode = THEME_ORDER[(THEME_ORDER.indexOf(themeMode) + 1) % THEME_ORDER.length];
+  try { localStorage.setItem(THEME_STORE, themeMode); } catch { /* ignore */ }
+  applyTheme();
+});
+applyTheme();
+setInterval(applyTheme, 60000);
 
 // ---------- Events ----------
 el.form.addEventListener('submit', (e) => {
@@ -499,7 +793,7 @@ el.form.addEventListener('submit', (e) => {
     return;
   }
   const prio = el.form.querySelector('input[name="prio"]:checked')?.value || 'med';
-  addTask(title, prio, el.due.value || '');
+  addTask(title, prio, el.due.value || '', el.project.value);
   el.input.value = '';
   el.due.value = '';
   el.input.focus();
@@ -509,6 +803,10 @@ el.input.addEventListener('input', () => {
 });
 
 el.filters.forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.filter)));
+el.projects.addEventListener('click', (e) => {
+  const b = e.target.closest('.proj');
+  if (b) setProject(b.dataset.project);
+});
 
 let searchTimer;
 el.search.addEventListener('input', () => {
@@ -525,12 +823,12 @@ el.list.addEventListener('click', (e) => {
   if (e.target.closest('.check')) toggleTask(id);
   else if (e.target.closest('.delete')) deleteTask(id);
   else if (e.target.closest('.edit')) startEdit(li);
+  else if (e.target.closest('.focus-btn')) startFocus(id);
 });
 el.list.addEventListener('dblclick', (e) => {
   if (e.target.closest('.task-title')) startEdit(e.target.closest('.task'));
 });
 
-// keyboard reorder on the handle
 el.list.addEventListener('keydown', (e) => {
   const handle = e.target.closest('.handle');
   if (!handle || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
@@ -539,7 +837,6 @@ el.list.addEventListener('keydown', (e) => {
   if (moveTask(id, e.key === 'ArrowUp' ? -1 : 1)) nodes.get(id)?.querySelector('.handle').focus();
 });
 
-// pointer drag reorder
 let drag = null;
 el.list.addEventListener('pointerdown', (e) => {
   const handle = e.target.closest('.handle');
@@ -560,7 +857,6 @@ el.list.addEventListener('pointermove', (e) => {
   const r = over.getBoundingClientRect();
   const overIdx = [...el.list.children].indexOf(over);
   const myIdx = [...el.list.children].indexOf(drag.li);
-  // only swap once the pointer crosses the middle of the neighbour
   if ((overIdx > myIdx && e.clientY > r.top + r.height / 2) || (overIdx < myIdx && e.clientY < r.top + r.height / 2)) {
     moveTask(drag.id, overIdx > myIdx ? 1 : -1);
   }
@@ -573,24 +869,72 @@ const endDrag = () => {
 el.list.addEventListener('pointerup', endDrag);
 el.list.addEventListener('pointercancel', endDrag);
 
-// global shortcuts
 document.addEventListener('keydown', (e) => {
-  const typing = e.target.closest('input, textarea, select, [contenteditable]');
-  if (e.key === 'Escape' && !el.toast.hidden) hideToast();
+  const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]');
+  if (e.key === 'Escape') {
+    if (!el.toast.hidden) { hideToast(); return; }
+    if (!typing && !focus && state.project !== 'all') { setProject('all'); return; }
+  }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); el.input.focus(); }
   if (e.key === '/') { e.preventDefault(); el.search.focus(); }
 });
 
+// ---------- PWA ----------
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  el.installBtn.hidden = false;
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  el.installBtn.hidden = true;
+  showToast('Orbit terpasang. Buka dari layar utama.');
+});
+if (isIOS && !standalone) el.installBtn.hidden = false;
+el.installBtn.addEventListener('click', async () => {
+  if (installPrompt) {
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice.catch(() => ({}));
+    if (outcome === 'accepted') el.installBtn.hidden = true;
+    installPrompt = null;
+  } else if (isIOS) {
+    showToast('Di Safari: ketuk tombol Bagikan, lalu pilih “Tambah ke Layar Utama”.', { duration: 8000 });
+  }
+});
+
+// ---------- Boot ----------
 setFilter('all', false);
 render();
+
+// restore a running focus session
+try {
+  const saved = JSON.parse(localStorage.getItem(FOCUS_STORE) || 'null');
+  if (saved && findTask(saved.id)) {
+    focus = saved;
+    enterFocusUI();
+    if (!focus.finished && !focus.paused && focus.endAt <= Date.now()) completeFocus({ quiet: true });
+  } else if (saved) {
+    localStorage.removeItem(FOCUS_STORE);
+  }
+} catch { /* ignore */ }
+
+if (new URLSearchParams(location.search).get('new') === '1') setTimeout(() => el.input.focus(), 300);
 
 import('./scene.js')
   .then(({ createScene }) => {
     scene = createScene($('#scene'), sceneOptions);
     if (!scene) throw new Error('WebGL unavailable');
     scene.setTasks(state.tasks);
-    // re-anchor the 3D system when the layout changes
+    applyTheme();
+    if (state.project !== 'all') scene.viewProject(state.project);
+    if (focus) { scene.setFocus(focus.id); focusTick(); }
     new ResizeObserver(() => scene.layout()).observe(slot);
   })
   .catch(() => document.body.classList.add('no-webgl'));
