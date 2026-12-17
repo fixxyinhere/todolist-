@@ -1,7 +1,9 @@
 // Orbit service worker: works offline after the first visit.
 // App files: network first (new deploys show up at once), cache as fallback.
 // CDN files (Three.js, fonts): cache first, they are versioned and never change.
-const VERSION = 'orbit-v2';
+importScripts('./reminder-core.js');
+
+const VERSION = 'orbit-v3';
 const APP_CACHE = `${VERSION}-app`;
 const CDN_CACHE = `${VERSION}-cdn`;
 
@@ -11,6 +13,7 @@ const APP_SHELL = [
   './style.css',
   './app.js',
   './scene.js',
+  './reminder-core.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -68,4 +71,38 @@ self.addEventListener('fetch', (event) => {
         return Response.error();
       }),
   );
+});
+
+// ---------- Reminders ----------
+// The server only sends a wake-up; the text is written here from the tasks on this device.
+self.addEventListener('push', (event) => {
+  event.waitUntil((async () => {
+    let data = {};
+    try { data = event.data ? event.data.json() : {}; } catch { /* plain or empty payload */ }
+    let tasks = [];
+    try { tasks = (await self.OrbitReminder.idbGet('pending')) || []; } catch { /* no local data */ }
+    const msg = self.OrbitReminder.compose(tasks, new Date());
+    await self.registration.showNotification(data.title || msg.title, {
+      body: data.body || msg.body,
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      tag: 'orbit-reminder',
+      data: { url: './' },
+    });
+    try {
+      if (tasks.length) await self.navigator.setAppBadge?.(tasks.length);
+      else await self.navigator.clearAppBadge?.();
+    } catch { /* badging unsupported */ }
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || './', self.registration.scope).href;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = wins.find((w) => w.url.startsWith(self.registration.scope));
+    if (open) return open.focus();
+    return self.clients.openWindow(url);
+  })());
 });

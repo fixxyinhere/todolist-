@@ -7,6 +7,8 @@ Aplikasi to-do list interaktif dengan adegan 3D dari Three.js. Setiap proyek ada
 - **Mode fokus (Pomodoro 3D):** pilih ikon timer di sebuah tugas. Kamera zoom ke bulannya, yang lain meredup, dan sisa waktu berjalan sebagai cincin cahaya (15, 25, atau 50 menit). Saat selesai, muncul ledakan partikel, bunyi lonceng, dan notifikasi.
 - **Tema waktu:** warna langit dan cahaya 3D berganti mengikuti jam (pagi, siang, sore, malam), atau dipilih manual.
 - **Daftar tugas:** prioritas, tenggat, ubah nama (dobel-klik), hapus dengan urungkan, filter, cari, urutkan, dan geser urutan.
+- **Pengingat:** pilih jam dan hari untuk notifikasi tugas yang belum selesai. Isi pesan disusun di perangkat dari tugas lokal. (Pengiriman terjadwal butuh server push; sedang disiapkan dengan Supabase.)
+- **Angka di ikon aplikasi:** jumlah tugas yang belum selesai (jika didukung perangkat).
 - **PWA:** ikon di layar utama, layar penuh tanpa bilah browser, dan bekerja offline setelah kunjungan pertama.
 - Data tersimpan di `localStorage` browser.
 - Pintasan: `N` tugas baru, `/` cari, `Esc` kembali ke semua proyek.

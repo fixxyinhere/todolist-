@@ -87,6 +87,18 @@ const state = {
 
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(state.tasks)); } catch { /* storage full or blocked */ }
+  mirrorPending();
+}
+
+// Copy unfinished tasks to IndexedDB (read by the service worker for reminder text)
+// and show their count on the app icon.
+function mirrorPending() {
+  const pending = state.tasks.filter((t) => !t.done);
+  window.OrbitReminder?.idbSet('pending', pending.slice(0, 50).map(({ title, due, prio }) => ({ title, due, prio }))).catch(() => {});
+  try {
+    if (pending.length) navigator.setAppBadge?.(pending.length)?.catch?.(() => {});
+    else navigator.clearAppBadge?.()?.catch?.(() => {});
+  } catch { /* badging unsupported */ }
 }
 
 // ---------- Dates ----------
@@ -981,9 +993,185 @@ el.installBtn.addEventListener('click', async () => {
   }
 });
 
+// ---------- Reminders (settings; delivery via push is connected later) ----------
+const REMINDER_STORE = 'orbit.reminders.v1';
+const DAYS = [ // Monday first, as in an Indonesian calendar; value = Date.getDay()
+  { v: 1, s: 'Sen', l: 'Senin' }, { v: 2, s: 'Sel', l: 'Selasa' }, { v: 3, s: 'Rab', l: 'Rabu' },
+  { v: 4, s: 'Kam', l: 'Kamis' }, { v: 5, s: 'Jum', l: 'Jumat' }, { v: 6, s: 'Sab', l: 'Sabtu' }, { v: 0, s: 'Min', l: 'Minggu' },
+];
+const MAX_TIMES = 6;
+const rem = {
+  btn: $('#reminder-btn'),
+  dot: $('#reminder-dot'),
+  dialog: $('#reminder-dialog'),
+  enabled: $('#rem-enabled'),
+  next: $('#rem-next'),
+  times: $('#rem-times'),
+  timeInput: $('#rem-time-input'),
+  timeAdd: $('#rem-time-add'),
+  timeError: $('#rem-time-error'),
+  days: $('#rem-days'),
+  skip: $('#rem-skip'),
+  status: $('#rem-status'),
+  test: $('#rem-test'),
+};
+
+function loadReminders() {
+  const base = { enabled: false, times: ['08:00', '20:00'], days: [0, 1, 2, 3, 4, 5, 6], skipWhenDone: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem(REMINDER_STORE) || 'null');
+    if (saved && Array.isArray(saved.times) && Array.isArray(saved.days)) return { ...base, ...saved };
+  } catch { /* ignore */ }
+  return base;
+}
+const reminders = loadReminders();
+
+function saveReminders() {
+  rem.timeError.hidden = true;
+  reminders.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  reminders.updatedAt = Date.now();
+  try { localStorage.setItem(REMINDER_STORE, JSON.stringify(reminders)); } catch { /* ignore */ }
+  renderReminders();
+}
+
+const fmtTime = (hhmm) => hhmm.replace(':', '.');
+
+function nextReminder(now = new Date()) {
+  if (!reminders.times.length || !reminders.days.length) return null;
+  const times = [...reminders.times].sort();
+  for (let d = 0; d <= 7; d++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
+    if (!reminders.days.includes(day.getDay())) continue;
+    for (const t of times) {
+      const [h, m] = t.split(':').map(Number);
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+      if (at > now) {
+        const label = d === 0 ? 'Hari ini' : d === 1 ? 'Besok' : DAYS.find((x) => x.v === at.getDay()).l;
+        return `${label}, ${fmtTime(t)}`;
+      }
+    }
+  }
+  return null;
+}
+
+function notifySupport() {
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+    return isIOS && !standalone
+      ? { cls: 'warn', text: 'Di iPhone, pasang Orbit ke layar utama dulu, lalu buka dari ikonnya. Notifikasi hanya bisa muncul dari aplikasi di layar utama (iOS 16.4 ke atas).' }
+      : { cls: 'bad', text: 'Browser ini tidak mendukung notifikasi.' };
+  }
+  if (Notification.permission === 'granted') return { cls: 'ok', text: 'Notifikasi diizinkan di perangkat ini.' };
+  if (Notification.permission === 'denied') return { cls: 'bad', text: 'Notifikasi diblokir. Izinkan lewat pengaturan situs di browser, lalu buka lagi pengaturan ini.' };
+  return { cls: '', text: 'Izin notifikasi belum diberikan. Ketuk “Coba notifikasi” untuk mengizinkan.' };
+}
+
+function renderReminders() {
+  rem.enabled.checked = reminders.enabled;
+  rem.dialog.classList.toggle('is-off', !reminders.enabled);
+  rem.dot.hidden = !reminders.enabled;
+  rem.btn.setAttribute('aria-label', `Pengingat: ${reminders.enabled ? 'aktif' : 'mati'}`);
+
+  const nxt = nextReminder();
+  rem.next.classList.toggle('is-on', reminders.enabled && !!nxt);
+  rem.next.textContent = !reminders.enabled ? 'Mati'
+    : !reminders.times.length ? 'Tambahkan minimal satu jam'
+    : !reminders.days.length ? 'Pilih minimal satu hari'
+    : `Berikutnya: ${nxt}`;
+
+  rem.times.innerHTML = '';
+  for (const t of [...reminders.times].sort()) {
+    const li = document.createElement('li');
+    li.className = 'time-chip';
+    li.innerHTML = `<span>${fmtTime(t)}</span><button type="button" class="icon-btn" data-time="${t}" aria-label="Hapus jam ${fmtTime(t)}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    rem.times.append(li);
+  }
+  rem.timeAdd.disabled = reminders.times.length >= MAX_TIMES;
+
+  for (const b of rem.days.querySelectorAll('.day-btn')) {
+    b.setAttribute('aria-pressed', String(reminders.days.includes(Number(b.dataset.day))));
+  }
+  rem.skip.checked = reminders.skipWhenDone;
+
+  const sup = notifySupport();
+  rem.status.innerHTML = '';
+  const p1 = document.createElement('p');
+  p1.className = sup.cls;
+  p1.textContent = sup.text;
+  const p2 = document.createElement('p');
+  p2.className = 'warn';
+  p2.textContent = 'Server pengingat belum tersambung. Pengingat terjadwal mulai terkirim setelah Supabase disiapkan; pengaturanmu sudah tersimpan.';
+  rem.status.append(p1, p2);
+}
+
+rem.days.innerHTML = DAYS.map((d) => `<button type="button" class="day-btn" data-day="${d.v}" aria-label="${d.l}">${d.s}</button>`).join('');
+
+async function askPermission() {
+  if (!('Notification' in window)) return 'unsupported';
+  if (Notification.permission !== 'default') return Notification.permission;
+  try { return await Notification.requestPermission(); } catch { return 'default'; }
+}
+
+rem.btn.addEventListener('click', () => {
+  renderReminders();
+  rem.dialog.showModal();
+});
+rem.enabled.addEventListener('change', async () => {
+  reminders.enabled = rem.enabled.checked;
+  saveReminders();
+  if (reminders.enabled) { await askPermission(); renderReminders(); }
+});
+rem.days.addEventListener('click', (e) => {
+  const b = e.target.closest('.day-btn');
+  if (!b) return;
+  const d = Number(b.dataset.day);
+  reminders.days = reminders.days.includes(d) ? reminders.days.filter((x) => x !== d) : [...reminders.days, d];
+  saveReminders();
+});
+rem.times.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-time]');
+  if (!b) return;
+  reminders.times = reminders.times.filter((t) => t !== b.dataset.time);
+  saveReminders();
+  rem.timeInput.focus();
+});
+function addTime() {
+  const v = rem.timeInput.value;
+  const err = (msg) => { rem.timeError.textContent = msg; rem.timeError.hidden = !msg; };
+  if (!/^\d{2}:\d{2}$/.test(v)) return err('Pilih jam terlebih dahulu.');
+  if (reminders.times.includes(v)) return err(`Jam ${fmtTime(v)} sudah ada.`);
+  if (reminders.times.length >= MAX_TIMES) return err(`Maksimal ${MAX_TIMES} jam pengingat.`);
+  err('');
+  reminders.times = [...reminders.times, v].sort();
+  saveReminders();
+}
+rem.timeAdd.addEventListener('click', addTime);
+rem.timeInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); addTime(); }
+});
+rem.timeInput.addEventListener('input', () => { rem.timeError.hidden = true; });
+rem.skip.addEventListener('change', () => { reminders.skipWhenDone = rem.skip.checked; saveReminders(); });
+rem.test.addEventListener('click', async () => {
+  const perm = await askPermission();
+  renderReminders();
+  if (perm !== 'granted') {
+    if (perm === 'unsupported' && isIOS && !standalone) showToast('Pasang Orbit ke layar utama dulu untuk mencoba notifikasi.', { duration: 6000 });
+    return;
+  }
+  const msg = window.OrbitReminder.compose(state.tasks.filter((t) => !t.done), new Date());
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(msg.title, { body: msg.body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'orbit-reminder', data: { url: './' } });
+  } catch {
+    new Notification(msg.title, { body: msg.body, icon: 'icons/icon-192.png' });
+  }
+});
+setInterval(() => { if (rem.dialog.open) renderReminders(); }, 30000);
+renderReminders();
+
 // ---------- Boot ----------
 setFilter('all', false);
 render();
+mirrorPending();
 
 // restore a running focus session
 try {
