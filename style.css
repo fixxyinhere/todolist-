@@ -126,16 +126,17 @@ body {
   position: relative; z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(420px, 540px);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 14px 32px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 32px;
   height: 100vh; height: 100dvh;
+  min-height: 600px; /* very short windows scroll instead of overlapping */
   padding: 32px clamp(20px, 3.2vw, 48px);
   max-width: 1600px; margin: 0 auto;
 }
 
 .hero {
-  display: grid; grid-template-rows: auto 1fr auto;
-  min-height: 0;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0; padding-bottom: 30px; /* room for the footer line */
   pointer-events: none; /* lets the canvas receive orb hovers */
 }
 .hero a, .hero button { pointer-events: auto; }
@@ -170,7 +171,7 @@ h1 {
 .lede { margin: 16px 0 0; max-width: 42ch; color: var(--muted); font-size: 17px; }
 .lede strong { color: var(--text); font-weight: 600; }
 
-.orbit-slot { min-height: 220px; }
+.orbit-slot { min-height: 0; }
 
 .stats { display: flex; align-items: center; gap: 28px; }
 .ring { position: relative; width: 88px; height: 88px; flex: none; }
@@ -236,7 +237,7 @@ kbd {
 
 /* ---------- Site footer ---------- */
 .site-foot {
-  grid-column: 1; grid-row: 2;
+  position: absolute; left: clamp(20px, 3.2vw, 48px); bottom: 32px;
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   color: var(--faint); font-size: 13px;
 }
@@ -250,7 +251,7 @@ kbd {
 
 /* ---------- Panel ---------- */
 .panel {
-  grid-column: 2; grid-row: 1 / 3; min-width: 0;
+  grid-column: 2; grid-row: 1; min-width: 0;
   display: flex; flex-direction: column; min-height: 0;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -544,8 +545,9 @@ kbd {
 /* ---------- Responsive ---------- */
 @media (max-width: 1023px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; height: auto; min-height: 100dvh; gap: 20px; padding: 20px 16px 32px; }
-  .panel, .site-foot { grid-column: auto; grid-row: auto; }
-  .site-foot { justify-content: center; padding-top: 4px; }
+  .panel { grid-column: auto; grid-row: auto; }
+  .hero { padding-bottom: 0; }
+  .site-foot { position: static; justify-content: center; padding-top: 4px; }
   .hero { min-height: 0; }
   .orbit-slot { min-height: 300px; }
   .eyebrow { margin-top: 24px; }
