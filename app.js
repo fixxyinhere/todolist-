@@ -1001,7 +1001,7 @@ el.installBtn.addEventListener('click', async () => {
 // ---------- Reminders ----------
 // Push server (Supabase Edge Functions). The VAPID public key is meant to be public.
 const PUSH = {
-  url: '', // e.g. https://abcdefghijkl.supabase.co/functions/v1 — empty means "not connected yet"
+  url: 'https://eofeafpnkjnudvmzpkns.supabase.co/functions/v1', // e.g. https://abcdefghijkl.supabase.co/functions/v1 — empty means "not connected yet"
   vapidPublic: 'BP8gpflpPSpRDqUdTqP94hmCzimzMza0AyG7Xc7hoRBtCaDWCSlxdZyLIvYiXAEad7v4snPj9mIthS6NIEk7en4',
 };
 const REMINDER_STORE = 'orbit.reminders.v1';
