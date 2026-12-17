@@ -1,0 +1,5 @@
+# Claude Code skills (third-party, installed locally)
+.claude/
+# test artifacts
+.taste-skill/
+shots/
