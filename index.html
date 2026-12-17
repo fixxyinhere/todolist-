@@ -196,6 +196,21 @@
     </footer>
   </div>
 
+  <div class="task-menu" id="task-menu" role="menu" aria-label="Aksi tugas" hidden>
+    <button type="button" role="menuitem" data-act="focus" tabindex="-1">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M19 6l1.5-1.5"/></svg>
+      Mulai fokus
+    </button>
+    <button type="button" role="menuitem" data-act="edit" tabindex="-1">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+      Ubah nama
+    </button>
+    <button type="button" role="menuitem" data-act="delete" class="danger" tabindex="-1">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></svg>
+      Hapus
+    </button>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden>
     <span id="toast-text"></span>
     <button type="button" class="toast-btn" id="toast-action">Urungkan</button>

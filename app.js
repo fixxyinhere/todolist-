@@ -31,6 +31,7 @@ const ICON = {
   timer: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M19 6l1.5-1.5"/></svg>',
   pencil: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>',
   trash: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></svg>',
+  more: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>',
   cal: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>',
   orbit: '<svg class="i pj-all" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-20 12 12)"/></svg>',
   pause: '<path d="M9 5v14M15 5v14"/>',
@@ -243,6 +244,7 @@ function createItem(t) {
       <button type="button" class="icon-btn focus-btn">${ICON.timer}</button>
       <button type="button" class="icon-btn edit">${ICON.pencil}</button>
       <button type="button" class="icon-btn danger delete">${ICON.trash}</button>
+      <button type="button" class="icon-btn more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="task-menu">${ICON.more}</button>
     </div>`;
   li.addEventListener('pointerenter', () => scene?.highlight(t.id));
   li.addEventListener('pointerleave', () => scene?.highlight(null));
@@ -262,6 +264,7 @@ function updateItem(li, t) {
   li.querySelector('.focus-btn').setAttribute('aria-label', `Mulai fokus: ${t.title}`);
   li.querySelector('.edit').setAttribute('aria-label', `Ubah ${t.title}`);
   li.querySelector('.delete').setAttribute('aria-label', `Hapus ${t.title}`);
+  li.querySelector('.more-btn').setAttribute('aria-label', `Aksi untuk ${t.title}`);
 
   const late = isLate(t);
   const p = PROJECT[t.project];
@@ -824,7 +827,76 @@ el.list.addEventListener('click', (e) => {
   else if (e.target.closest('.delete')) deleteTask(id);
   else if (e.target.closest('.edit')) startEdit(li);
   else if (e.target.closest('.focus-btn')) startFocus(id);
+  else if (e.target.closest('.more-btn')) toggleMenu(li, e.target.closest('.more-btn'));
 });
+
+// ---------- Task menu (⋯ on phones) ----------
+const menu = $('#task-menu');
+const menuItems = [...menu.querySelectorAll('[role="menuitem"]')];
+let menuFor = null; // { id, btn }
+
+function openMenu(li, btn) {
+  menuFor = { id: li.dataset.id, btn };
+  const t = findTask(menuFor.id);
+  menu.setAttribute('aria-label', `Aksi untuk ${t.title}`);
+  btn.setAttribute('aria-expanded', 'true');
+  menu.hidden = false;
+  const r = btn.getBoundingClientRect();
+  const mh = menu.offsetHeight;
+  const mw = menu.offsetWidth;
+  const below = r.bottom + 6 + mh <= window.innerHeight - 8;
+  menu.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - mh - 6)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))}px`;
+  menu.dataset.side = below ? 'down' : 'up';
+  menuItems[0].focus({ preventScroll: true });
+}
+
+function closeMenu({ restoreFocus = true } = {}) {
+  if (!menuFor) return;
+  const { btn } = menuFor;
+  menuFor = null;
+  menu.hidden = true;
+  btn.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
+}
+
+function toggleMenu(li, btn) {
+  if (menuFor && menuFor.btn === btn) closeMenu();
+  else { closeMenu({ restoreFocus: false }); openMenu(li, btn); }
+}
+
+menu.addEventListener('click', (e) => {
+  const item = e.target.closest('[role="menuitem"]');
+  if (!item || !menuFor) return;
+  const { id } = menuFor;
+  closeMenu({ restoreFocus: item.dataset.act !== 'edit' });
+  const li = nodes.get(id);
+  if (item.dataset.act === 'focus') startFocus(id);
+  else if (item.dataset.act === 'edit' && li) startEdit(li);
+  else if (item.dataset.act === 'delete') deleteTask(id);
+});
+menu.addEventListener('keydown', (e) => {
+  const i = menuItems.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const n = menuItems.length;
+    menuItems[(i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n].focus();
+  } else if (e.key === 'Home' || e.key === 'End') {
+    e.preventDefault();
+    menuItems[e.key === 'Home' ? 0 : menuItems.length - 1].focus();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenu();
+  } else if (e.key === 'Tab') {
+    closeMenu({ restoreFocus: false });
+  }
+});
+document.addEventListener('pointerdown', (e) => {
+  if (menuFor && !menu.contains(e.target) && !e.target.closest('.more-btn')) closeMenu({ restoreFocus: false });
+});
+window.addEventListener('resize', () => closeMenu({ restoreFocus: false }));
+window.addEventListener('scroll', () => closeMenu({ restoreFocus: false }), { passive: true, capture: true });
 el.list.addEventListener('dblclick', (e) => {
   if (e.target.closest('.task-title')) startEdit(e.target.closest('.task'));
 });
