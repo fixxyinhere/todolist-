@@ -97,7 +97,7 @@ async function sendPush(sub, payload) {
     headers: {
       Authorization: await vapidAuthorization(sub.endpoint),
       TTL: '1800',
-      Urgency: 'normal',
+      Urgency: 'high', // a reminder is time-bound: 'normal' lets FCM/APNs hold it until the device wakes
       'Content-Encoding': 'aes128gcm',
       'Content-Type': 'application/octet-stream',
     },
